@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DIGITAL DARKROOM - System v3.1</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;900&family=JetBrains+Mono:wght@400;500;700&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+
+    <style>
+        /* --- 1. Design Tokens --- */
+        :root {
+            --color-canvas-dark: #050505; 
+            --color-canvas-light: #FAF9F6; 
+            --color-accent-neon: #D4FF00; 
+            --color-grid: rgba(212, 255, 0, 0.05); 
+            --ease-drawer: cubic-bezier(0.16, 1, 0.3, 1);
+            --dynamic-accent: var(--color-accent-neon);
+        }
+
+        /* 全站鼠标隐藏：覆盖所有浏览器默认光标行为，包括手型、文本选择等 */
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; cursor: none !important; }
+        html, body { cursor: none !important; }
+        html *, body * { cursor: none !important; }
+        a, a:hover, a:active, a:visited, a:focus,
+        button, button:hover, button:active, button:focus,
+        input, input:hover, input:focus,
+        select, select:hover, select:focus,
+        textarea, textarea:hover, textarea:focus,
+        [onclick], [role="button"], [tabindex],
+        .focal-item, .focal-item:hover, .focal-item.unlocked, .focal-item.active,
+        .hud-archive, .hud-archive:hover,
+        .archive-item, .archive-item:hover,
+        .close-btn, .close-btn:hover,
+        .archive-close, .archive-close:hover,
+        .lens-reset, .lens-reset:hover,
+        .map-node, .map-node:hover,
+        svg, svg path, svg text,
+        .country-path, .jp-pref-path, .graticule,
+        #map-container, #map-container *,
+        #drawer-core, #drawer-core *,
+        #archive-layer, #archive-layer * { cursor: none !important; }
+        body, html { width: 100%; height: 100%; background-color: var(--color-canvas-dark); color: #FFFFFF; font-family: 'JetBrains Mono', monospace; overflow: hidden; -webkit-font-smoothing: antialiased; scroll-behavior: smooth;}
+
+        .grid-bg { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background-image: linear-gradient(var(--color-grid) 1px, transparent 1px), linear-gradient(90deg, var(--color-grid) 1px, transparent 1px); background-size: 40px 40px; z-index: 0; pointer-events: none; }
+
+        /* --- Custom Cursor --- */
+        #custom-cursor { position: fixed; top: 50%; left: 50%; width: 30px; height: 30px; transform: translate(-50%, -50%); pointer-events: none; z-index: 99999; mix-blend-mode: difference; }
+        #custom-cursor::before, #custom-cursor::after { content: ''; position: absolute; background-color: var(--dynamic-accent); transition: background-color 0.4s var(--ease-drawer); }
+        #custom-cursor::before { top: 14px; left: 0; width: 30px; height: 1.5px; }
+        #custom-cursor::after { left: 14px; top: 0; width: 1.5px; height: 30px; }
+        @media (hover: none) and (pointer: coarse) { #custom-cursor { display: none !important; } }
+
+        /* --- 左上角 HUD & 可交互焦段尺 --- */
+        .hud-top-left { position: fixed; top: 40px; left: 40px; z-index: 50; pointer-events: none; }
+        .logo { font-family: 'Inter', sans-serif; font-weight: 900; font-size: 24px; letter-spacing: -0.05em; color: #FFF; margin-bottom: 20px; }
+        .focal-scale-x { display: flex; gap: 35px; align-items: flex-end; border-bottom: 1px solid rgba(255,255,255,0.15); padding-bottom: 8px; pointer-events: auto;}
+        
+        .focal-item { position: relative; color: rgba(255,255,255,0.3); font-size: 10px; transition: all 0.4s ease; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px; opacity: 0.5;}
+        .focal-item.unlocked { opacity: 1; } /* 解锁后的焦段允许被点击退回 */
+        .focal-item.unlocked:hover { color: #FFF; }
+        
+        .focal-tick { width: 1px; height: 8px; background-color: rgba(255,255,255,0.3); transition: all 0.4s ease; }
+        .focal-item.active { color: var(--dynamic-accent) !important; font-weight: 700; transform: translateY(-4px); opacity: 1;}
+        .focal-item.active .focal-tick { height: 16px; width: 2px; background-color: var(--dynamic-accent); }
+        
+        .lens-reset { margin-top: 15px; font-size: 10px; color: rgba(255,255,255,0.4); letter-spacing: 0.1em; pointer-events: auto; display: inline-block; padding: 4px 0; transition: color 0.3s; }
+        .lens-reset:hover { color: var(--dynamic-accent); }
+
+        /* --- 地图层与高精度数据样式 --- */
+        #map-container { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 10; transition: width 1.2s var(--ease-drawer); }
+        #map-container.drawer-open { width: 50vw; }
+        .radar-data { position: absolute; top: 40px; right: 40px; text-align: right; z-index: 20; font-size: 10px; letter-spacing: 0.15em; color: var(--dynamic-accent); line-height: 1.6; transition: color 0.6s ease; }
+        
+        /* 陆地与网格 */
+        .country-path { fill: rgba(255,255,255,0.025); stroke: rgba(255,255,255,0.22); stroke-width: 0.5px; vector-effect: non-scaling-stroke; shape-rendering: geometricPrecision; }
+        /* 区域轮廓高亮 —— 动态主题色 + 脉冲动画，适用于国家/都道府县/区部 */
+        .country-highlight { fill: none; stroke: var(--dynamic-accent); stroke-width: 0.5px; opacity: 0; vector-effect: non-scaling-stroke; shape-rendering: geometricPrecision; }
+        .country-highlight.active { animation: countryGlow 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        @keyframes countryGlow { 0% { opacity: 0; stroke-width: 1.5px; } 20% { opacity: 0.9; stroke-width: 1.2px; } 40% { opacity: 0.2; stroke-width: 0.8px; } 70% { opacity: 0.8; stroke-width: 0.5px; } 100% { opacity: 1; stroke-width: 0.5px; } }
+        /* 针对日本 47 都道府县的超精细样式（50mm） */
+        .jp-pref-path { fill: rgba(255,255,255,0.03); stroke: rgba(255,255,255,0.5); stroke-width: 0.3px; vector-effect: non-scaling-stroke; shape-rendering: geometricPrecision; transition: stroke 0.4s; }
+        /* 200mm 东京都区部 */
+        .ward-path { fill: rgba(255,255,255,0.04); stroke: rgba(255,255,255,0.45); stroke-width: 0.6px; vector-effect: non-scaling-stroke; shape-rendering: geometricPrecision; }
+        .graticule { stroke: rgba(255,255,255,0.04); stroke-width: 0.5px; fill: none; vector-effect: non-scaling-stroke; shape-rendering: geometricPrecision; }
+        
+        #loading-uplink { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: var(--color-accent-neon); font-size: 11px; letter-spacing: 0.3em; animation: pulse 1s infinite alternate; z-index: 20; }
+        @keyframes pulse { from { opacity: 0.4; } to { opacity: 1; } }
+
+        /* --- 坐标节点 --- */
+        #nodes-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 15; }
+        .map-node { position: absolute; pointer-events: auto; opacity: 0; visibility: hidden; transition: opacity 0.4s ease; transform: translate(-50%, -50%); display: flex; align-items: center;}
+        .map-node.visible { opacity: 1; visibility: visible; }
+        
+        .node-dot { width: 4px; height: 4px; background: var(--dynamic-accent); border-radius: 50%; position: relative; z-index: 2; transition: background 0.6s; flex-shrink: 0; }
+        .node-label { position: absolute; left: 12px; font-size: 11px; font-weight: 500; color: rgba(255,255,255,0.5); letter-spacing: 0.15em; white-space: nowrap; padding: 6px 8px; z-index: 1; transition: color 0.3s;}
+        
+        .bracket { position: absolute; width: 6px; height: 6px; border-color: var(--dynamic-accent); border-style: solid; opacity: 0; transform: scale(1.8); transition: border-color 0.6s; }
+        .bracket-tl { top: 0; left: 0; border-width: 1.5px 0 0 1.5px; }
+        .bracket-tr { top: 0; right: 0; border-width: 1.5px 1.5px 0 0; }
+        .bracket-bl { bottom: 0; left: 0; border-width: 0 0 1.5px 1.5px; }
+        .bracket-br { bottom: 0; right: 0; border-width: 0 1.5px 1.5px 0; }
+        
+        .map-node:hover .node-label { color: #FFF; font-weight: 700; }
+        .map-node:hover .bracket { animation: focusGlitch 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        
+        @keyframes focusGlitch { 0% { opacity: 0; transform: scale(1.8); } 20% { opacity: 1; transform: scale(1.5); } 40% { opacity: 0; transform: scale(1.5); } 60% { opacity: 1; transform: scale(1.2); } 100% { opacity: 1; transform: scale(1); } }
+        .map-node.recoil .bracket { animation: bracketRecoil 0.3s forwards; }
+        @keyframes bracketRecoil { 0% { transform: scale(1); border-width: 1.5px; } 40% { transform: scale(0.6); border-width: 3px;} 100% { transform: scale(2); opacity: 0; border-width: 1.5px;} }
+
+        /* 屏幕整体闪烁 */
+        #shutter-flash { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background-color: #FFF; mix-blend-mode: difference; opacity: 0; pointer-events: none; z-index: 9999; }
+        #shutter-flash.flash-active { animation: flashAnim 0.08s steps(2) 2; }
+        @keyframes flashAnim { 0% { opacity: 0; } 50% { opacity: 0.8; } 100% { opacity: 0; } }
+
+        /* 照片底片闪烁 */
+        @keyframes photoFlash { 0% { filter: brightness(1); } 30% { filter: brightness(3) invert(1); } 100% { filter: brightness(1); } }
+        .photo-flash { animation: photoFlash 0.4s ease-out; }
+
+        /* --- 左下角 ARCHIVE 按钮 --- */
+        .hud-archive { position: fixed; bottom: 40px; left: 40px; z-index: 50; pointer-events: auto; padding: 10px;}
+        .hud-archive-text { font-size: 11px; font-weight: 500; letter-spacing: 0.1em; color: rgba(255,255,255,0.5); transition: color 0.3s; position: relative;}
+        .hud-archive:hover .hud-archive-text { color: var(--dynamic-accent); font-weight: 700; }
+        .hud-archive:hover .bracket { animation: focusGlitch 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+
+        /* --- 直角抽屉 --- */
+        .drawer-layer { position: absolute; top: 0; right: 0; width: 50vw; height: 100vh; background-color: var(--color-canvas-light); z-index: 100; overflow-y: auto; overflow-x: hidden; clip-path: polygon(100% 0, 100% 0, 100% 100%, 100% 100%); transition: clip-path 1.2s var(--ease-drawer); }
+        .drawer-layer.open { clip-path: polygon(0 0, 100% 0, 100% 100%, 0% 100%); }
+        .drawer-content { padding: 8vw; opacity: 0; transform: translateX(60px); transition: transform 0.8s var(--ease-drawer) 0.3s, opacity 0.6s linear 0.3s; color: #000; }
+        .drawer-layer.open .drawer-content { opacity: 1; transform: translateX(0); }
+
+        .photo-wrapper { margin-bottom: 60px; overflow: hidden; width: 100%; transition: filter 0.3s;}
+        .photo-wrapper img { width: 100%; height: auto; display: block; object-fit: cover;}
+        .layout-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-bottom: 120px; }
+        .poem-text { writing-mode: vertical-rl; font-family: 'Noto Serif SC', serif; font-size: 15px; line-height: 2.2; letter-spacing: 0.3em; color: #111; height: 250px; }
+        .spec-text { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.15em; color: var(--color-accent-shonan); align-self: end; text-transform: uppercase; }
+
+        .close-btn { position: fixed; top: 40px; right: 40px; font-size: 11px; font-weight: 700; letter-spacing: 0.15em; color: #000; opacity: 0; pointer-events: none; transition: opacity 0.4s; z-index: 150; padding: 4px;}
+        .drawer-layer.open ~ .close-btn { opacity: 1; pointer-events: auto; }
+        .close-btn:hover { animation: neonGlitch 0.3s forwards; color: var(--dynamic-accent); }
+        @keyframes neonGlitch { 0% { opacity: 1; } 20% { opacity: 0.2; } 40% { opacity: 1; } 60% { opacity: 0.5; } 80% { opacity: 1; } 100% { opacity: 1; text-shadow: 0 0 8px var(--dynamic-accent); } }
+
+        /* --- 档案室 --- */
+        .archive-layer { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background-color: var(--color-canvas-dark); z-index: 200; display: flex; justify-content: center; align-items: center; opacity: 0; pointer-events: none; transition: opacity 0.6s var(--ease-drawer); }
+        .archive-layer.active { opacity: 1; pointer-events: auto; }
+        .archive-ghost-bg { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; background-size: cover; background-position: center; opacity: 0; filter: grayscale(100%) contrast(1.5) brightness(0.4); mix-blend-mode: screen; transition: opacity 0.6s ease, background-image 0.6s ease; pointer-events: none; z-index: 1; }
+        .archive-list { list-style: none; z-index: 2; width: 65%; }
+        .archive-item { display: grid; grid-template-columns: 100px 250px 1fr; gap: 20px; padding: 30px 0; border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 11px; color: rgba(255,255,255,0.4); transition: color 0.3s ease, transform 0.4s var(--ease-drawer); }
+        .archive-item:hover { color: var(--color-accent-neon); transform: translateX(15px); }
+        .archive-item:hover ~ .archive-ghost-bg { opacity: 0.6; }
+        .archive-close { position: absolute; top: 40px; right: 40px; font-size: 11px; font-weight: 700; z-index: 10; padding: 10px; transition: color 0.3s;}
+        .archive-close:hover { color: var(--color-accent-neon); }
+
+    </style>
+</head>
+<body>
+
+    <div class="grid-bg"></div>
+    <div id="shutter-flash"></div>
+    <div id="custom-cursor"></div>
+
+    <div class="hud-top-left">
+        <div class="logo">DIGITAL DARKROOM</div>
+        <div class="focal-scale-x">
+            <div class="focal-item active unlocked" data-target="14" id="scale-14"> <div class="focal-tick"></div> <span>14MM</span> </div>
+            <div class="focal-item" data-target="50" id="scale-50"> <div class="focal-tick"></div> <span>50MM</span> </div>
+            <div class="focal-item" data-target="200" id="scale-200"> <div class="focal-tick"></div> <span>200MM</span> </div>
+            <div class="focal-item" data-target="500" id="scale-500"> <div class="focal-tick"></div> <span>500MM</span> </div>
+        </div>
+        <div class="lens-reset" id="lens-reset">[ LENS RELEASE ]</div>
+    </div>
+
+    <div class="hud-archive" id="open-archive-btn">
+        <div class="hud-archive-text">
+            <div class="bracket bracket-tl"></div><div class="bracket bracket-tr"></div><div class="bracket bracket-bl"></div><div class="bracket bracket-br"></div>
+            ARCHIVE
+        </div>
+    </div>
+
+    <div id="loading-uplink">[ SATELLITE UPLINK... ]</div>
+
+    <div id="map-container">
+        <div class="radar-data" id="radar-data">SYS.STS: AWAKENING...</div>
+        <div id="svg-wrapper" style="width:100%; height:100%;"></div>
+        
+        <div id="nodes-layer">
+            <div class="map-node level-14" id="node-japan" data-lng="138.2529" data-lat="36.2048">
+                <div class="node-dot"></div>
+                <div class="node-label"><div class="bracket bracket-tl"></div><div class="bracket bracket-tr"></div><div class="bracket bracket-bl"></div><div class="bracket bracket-br"></div>JAPAN</div>
+            </div>
+            <div class="map-node level-14" id="node-china" data-lng="104.1954" data-lat="35.8617">
+                <div class="node-dot"></div>
+                <div class="node-label"><div class="bracket bracket-tl"></div><div class="bracket bracket-tr"></div><div class="bracket bracket-bl"></div><div class="bracket bracket-br"></div>CHINA</div>
+            </div>
+            <div class="map-node level-14" id="node-korea" data-lng="127.7669" data-lat="35.9078">
+                <div class="node-dot"></div>
+                <div class="node-label"><div class="bracket bracket-tl"></div><div class="bracket bracket-tr"></div><div class="bracket bracket-bl"></div><div class="bracket bracket-br"></div>KOREA</div>
+            </div>
+
+            <div class="map-node level-50" id="node-tokyo" data-lng="139.6917" data-lat="35.6895" data-color="#FF2A2A" data-pref="tokyo">
+                <div class="node-dot"></div>
+                <div class="node-label"><div class="bracket bracket-tl"></div><div class="bracket bracket-tr"></div><div class="bracket bracket-bl"></div><div class="bracket bracket-br"></div>TOKYO</div>
+            </div>
+            <div class="map-node level-50" id="node-kamakura" data-lng="139.5467" data-lat="35.3192" data-color="#007791" data-pref="kanagawa">
+                <div class="node-dot"></div>
+                <div class="node-label"><div class="bracket bracket-tl"></div><div class="bracket bracket-tr"></div><div class="bracket bracket-bl"></div><div class="bracket bracket-br"></div>KAMAKURA</div>
+            </div>
+
+            <div class="map-node level-200" id="node-shinjuku" data-lng="139.7034" data-lat="35.6938" data-color="#FF2A2A" data-pref="tokyo">
+                <div class="node-dot"></div>
+                <div class="node-label"><div class="bracket bracket-tl"></div><div class="bracket bracket-tr"></div><div class="bracket bracket-bl"></div><div class="bracket bracket-br"></div>SHINJUKU</div>
+            </div>
+            <div class="map-node level-200" id="node-shibuya" data-lng="139.7016" data-lat="35.6580" data-color="#FF2A2A" data-pref="tokyo">
+                <div class="node-dot"></div>
+                <div class="node-label"><div class="bracket bracket-tl"></div><div class="bracket bracket-tr"></div><div class="bracket bracket-bl"></div><div class="bracket bracket-br"></div>SHIBUYA</div>
+            </div>
+
+            <div class="map-node level-500" id="spot-station" data-lng="139.7000" data-lat="35.6900" data-target="photo-shinjuku-station">
+                <div class="node-dot"></div>
+                <div class="node-label"><div class="bracket bracket-tl"></div><div class="bracket bracket-tr"></div><div class="bracket bracket-bl"></div><div class="bracket bracket-br"></div>SHINJUKU STATION</div>
+            </div>
+            <div class="map-node level-500" id="spot-omoide" data-lng="139.6990" data-lat="35.6925" data-target="photo-omoide">
+                <div class="node-dot"></div>
+                <div class="node-label"><div class="bracket bracket-tl"></div><div class="bracket bracket-tr"></div><div class="bracket bracket-bl"></div><div class="bracket bracket-br"></div>OMOIDE YOKOCHO</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="drawer-layer" id="drawer-core">
+        <div class="drawer-content">
+            
+            <div class="layout-grid">
+                <div class="poem-text">新宿的夜色，<br>是赛博朋克的雨。<br>霓虹剥落。</div>
+                <div class="spec-text">SONY A7R4 | 35mm | F/1.4<br>TOKYO, JAPAN</div>
+            </div>
+
+            <div class="photo-wrapper" id="photo-shinjuku-station">
+                <div class="spec-text" style="margin-bottom: 10px;">[ SHINJUKU STATION / 19:42 PM ]</div>
+                <img src="https://images.unsplash.com/photo-1503899036084-c55cdd92da26?q=80&w=2000&auto=format&fit=crop" alt="Shinjuku Station">
+            </div>
+
+            <div class="photo-wrapper" id="photo-omoide">
+                <div class="spec-text" style="margin-bottom: 10px;">[ OMOIDE YOKOCHO / 21:15 PM ]</div>
+                <img src="https://images.unsplash.com/photo-1540959733332-eab4deabeeaf?q=80&w=2000&auto=format&fit=crop" alt="Omoide Yokocho">
+            </div>
+
+            <div class="spec-text" style="text-align: right; margin-bottom: 60px;">THE END OF ARCHIVE</div>
+        </div>
+    </div>
+    <div class="close-btn" id="close-trigger">[ CLOSE ]</div>
+
+    <div class="archive-layer" id="archive-layer">
+        <div class="archive-ghost-bg" id="archive-bg"></div>
+        <div class="archive-close" id="close-archive-btn">[ ESC ]</div>
+        <ul class="archive-list">
+            <li class="archive-item" data-img="https://images.unsplash.com/photo-1542108226-0e86b3ccdbd1?q=80&w=2000&auto=format&fit=crop" onmouseenter="setGhostBg(this)">
+                <span style="font-family: 'JetBrains Mono'; font-size: 14px;">2024</span>
+                <span style="font-family: 'JetBrains Mono';">35.3192° N, 139.5467° E</span>
+                <span style="font-weight: bold;">THE SHONAN SUMMER / 镰仓海风</span>
+            </li>
+            <li class="archive-item" data-img="https://images.unsplash.com/photo-1503899036084-c55cdd92da26?q=80&w=2000&auto=format&fit=crop" onmouseenter="setGhostBg(this)">
+                <span style="font-family: 'JetBrains Mono'; font-size: 14px;">2023</span>
+                <span style="font-family: 'JetBrains Mono';">35.6895° N, 139.6917° E</span>
+                <span style="font-weight: bold;">NEON LONELINESS / 剥离的霓虹灯</span>
+            </li>
+        </ul>
+    </div>
+
+    <script>
+        // --- 鼠标逻辑 ---
+        const cursor = document.getElementById('custom-cursor');
+        let curX = window.innerWidth/2, curY = window.innerHeight/2;
+        let mouseX = curX, mouseY = curY;
+        document.addEventListener('mousemove', e => { mouseX = e.clientX; mouseY = e.clientY; });
+        const animateCursor = () => { curX += (mouseX - curX) * 0.15; curY += (mouseY - curY) * 0.15; cursor.style.left = `${curX}px`; cursor.style.top = `${curY}px`; requestAnimationFrame(animateCursor); };
+        animateCursor();
+
+        // --- 地图引擎 v6.0 (不可变参考视口 + 高缩放) ---
+        const rootVars = document.documentElement.style;
+        const radarData = document.getElementById('radar-data');
+        const mapContainer = document.getElementById('map-container');
+        const nodesLayer = document.getElementById('nodes-layer');
+        const allNodes = document.querySelectorAll('.map-node');
+        
+        // refW/refH 是投影建立时的参考视口尺寸，永不改变
+        const refW = window.innerWidth, refH = window.innerHeight;
+        window.projection = d3.geoMercator().scale(refW < 768 ? 200 : refW/3.5).translate([refW/2, refH/2]).rotate([-140, 0]).center([0, 36]);
+        window.path = d3.geoPath().projection(window.projection);
+        const mapState = { tx: 0, ty: 0, k: 1 };
+
+        const svg = d3.select("#svg-wrapper").append("svg").attr("width", "100%").attr("height", "100%");
+        window.g = svg.append("g");
+        g.append("path").datum(d3.geoGraticule()).attr("class", "graticule").attr("d", window.path);
+
+        // 分层 Group（始终渲染，用透明度控制可见性）
+        const countryLayer = g.append("g").attr("class", "country-layer").attr("opacity", 1);
+        const prefLayer = g.append("g").attr("class", "pref-layer").attr("opacity", 0);
+        const wardLayer = g.append("g").attr("class", "ward-layer").attr("opacity", 0);
+        const highlightLayer = g.append("g").attr("class", "highlight-layer");
+
+        // 数据容器
+        let worldFeatures = [], japanPrefs = [], tokyoWards = [];
+        let currentHighlightPath = null;
+
+        // 国家代码映射
+        const COUNTRY_CODES = { japan: '392', china: '156', korea: '410' };
+
+        // 内存缓存
+        const mapCache = {};
+        async function fetchCached(url) {
+            if (mapCache[url]) return mapCache[url];
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            mapCache[url] = data;
+            return data;
+        }
+
+        // 获取当前地图容器尺寸
+        function getContainerDims() {
+            const r = mapContainer.getBoundingClientRect();
+            return { w: r.width, h: r.height };
+        }
+
+        // 透明度渐变（适配 1~2000 缩放范围）
+        function updateLayerOpacity(k) {
+            let co = Math.max(0.03, Math.min(1, 1 - (k - 1) * 0.004));
+            let po, wo;
+            if (k < 1.5) { po = 0; }
+            else if (k < 15) { po = Math.min(1, (k - 1.5) * 0.08); }
+            else { po = Math.max(0.1, 1 - (k - 15) * 0.0008); }
+            if (k < 30) { wo = 0; }
+            else if (k < 60) { wo = Math.min(1, (k - 30) * 0.03); }
+            else { wo = 1; }
+            countryLayer.attr("opacity", co);
+            prefLayer.attr("opacity", po);
+            wardLayer.attr("opacity", wo);
+        }
+
+        // 国境线高亮动画
+        function highlightCountry(isoCode) {
+            highlightLayer.selectAll("*").remove();
+            if (!isoCode) { currentHighlightPath = null; return; }
+            const feature = worldFeatures.find(f => String(f.id) === isoCode);
+            if (!feature) { console.warn('Country not found:', isoCode); return; }
+            currentHighlightPath = highlightLayer.append("path")
+                .datum(feature)
+                .attr("class", "country-highlight active")
+                .attr("d", window.path);
+            setTimeout(() => {
+                if (currentHighlightPath) currentHighlightPath.attr("opacity", 1);
+            }, 400);
+        }
+
+        function clearHighlight() {
+            highlightLayer.selectAll("*").remove();
+            currentHighlightPath = null;
+        }
+
+        // 使用当前容器尺寸 vs 参考视口计算节点坐标
+        function updateNodesInstant() {
+            const { w, h } = getContainerDims();
+            const sx = refW > 0 ? w / refW : 1;
+            const sy = refH > 0 ? h / refH : 1;
+            allNodes.forEach(node => {
+                const lng = parseFloat(node.getAttribute('data-lng')), lat = parseFloat(node.getAttribute('data-lat'));
+                const [bx, by] = window.projection([lng, lat]);
+                node.style.left = `${(mapState.tx + bx * mapState.k) * sx}px`;
+                node.style.top = `${(mapState.ty + by * mapState.k) * sy}px`;
+            });
+        }
+        updateNodesInstant();
+        document.querySelectorAll('.level-14').forEach(n => n.classList.add('visible'));
+
+        async function fetchMap() {
+            const WORLD_URL = "https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json";
+            const JP_URL = "https://cdn.jsdelivr.net/gh/dataofjapan/land@master/japan.topojson";
+            const TOKYO_URL = "https://cdn.jsdelivr.net/gh/dataofjapan/land@master/tokyo.topojson";
+
+            try {
+                const world = await fetchCached(WORLD_URL);
+                worldFeatures = topojson.feature(world, world.objects.countries).features;
+                countryLayer.selectAll(".country-path").data(worldFeatures).enter()
+                    .append("path").attr("class", "country-path").attr("d", window.path);
+
+                try {
+                    const japan = await fetchCached(JP_URL);
+                    const jpKey = Object.keys(japan.objects)[0];
+                    japanPrefs = topojson.feature(japan, japan.objects[jpKey]).features;
+                    prefLayer.selectAll(".jp-pref-path").data(japanPrefs).enter()
+                        .append("path").attr("class", "jp-pref-path").attr("d", window.path);
+                } catch (jpErr) { console.warn('Japan prefectures unavailable:', jpErr.message); }
+
+                try {
+                    const tokyo = await fetchCached(TOKYO_URL);
+                    const tkKey = Object.keys(tokyo.objects)[0];
+                    tokyoWards = topojson.feature(tokyo, tokyo.objects[tkKey]).features;
+                    wardLayer.selectAll(".ward-path").data(tokyoWards).enter()
+                        .append("path").attr("class", "ward-path").attr("d", window.path);
+                } catch (tkErr) { console.warn('Tokyo wards unavailable:', tkErr.message); }
+
+                updateLayerOpacity(mapState.k);
+                document.getElementById('loading-uplink').style.display = 'none';
+                radarData.innerHTML = `COORD: GLOBAL VIEW<br>ELEV: --<br>SAT: 24 LOCK`;
+            } catch (err) {
+                console.error('Map load failed:', err);
+                document.getElementById('loading-uplink').innerHTML = "<span style='color:#FFF; background:#E60012; padding:4px 10px;'>[ ERR: MAP DATA BLOCKED ]</span>";
+            }
+        }
+        fetchMap();
+
+        // --- 逻辑层级状态机 ---
+        let activeLevel = 14; let activeNode = null; let activeCountry = null;
+        const scales = { 14: document.getElementById('scale-14'), 50: document.getElementById('scale-50'), 200: document.getElementById('scale-200'), 500: document.getElementById('scale-500') };
+
+        function setScaleUI(lvl) { 
+            Object.values(scales).forEach(el => { el.classList.remove('active'); el.classList.remove('unlocked'); }); 
+            if(scales[lvl]) scales[lvl].classList.add('active'); 
+            Object.keys(scales).forEach(key => {
+                if(parseInt(key) <= lvl) scales[key].classList.add('unlocked');
+            });
+            activeLevel = lvl; 
+        }
+
+        function flyTo(targetK, offsetX, offsetY, duration = 1200) {
+            const startTx = mapState.tx, startTy = mapState.ty, startK = mapState.k;
+            d3.transition().duration(duration).ease(d3.easeCubicInOut).tween("zoom", () => {
+                const iTx = d3.interpolateNumber(startTx, offsetX), iTy = d3.interpolateNumber(startTy, offsetY), iK = d3.interpolateNumber(startK, targetK);
+                return function(t) {
+                    mapState.tx = iTx(t); mapState.ty = iTy(t); mapState.k = iK(t);
+                    g.attr("transform", `translate(${mapState.tx},${mapState.ty}) scale(${mapState.k})`);
+                    updateLayerOpacity(mapState.k);
+                    updateNodesInstant();
+                };
+            });
+        }
+
+        function executeZoomLogic(targetLvl, node = null) {
+            if(targetLvl !== 'macro-spot') {
+                document.querySelectorAll('.map-node').forEach(n => n.classList.remove('visible'));
+            }
+
+            if(targetLvl === 14) {
+                document.getElementById('drawer-core').classList.remove('open');
+                mapContainer.classList.remove('drawer-open');
+                rootVars.setProperty('--dynamic-accent', 'var(--color-accent-neon)');
+                clearHighlight();
+                setScaleUI(14);
+                flyTo(1, 0, 0, 1000);
+                radarData.innerHTML = `COORD: GLOBAL VIEW<br>ELEV: --<br>SAT: 24 LOCK`;
+                document.querySelectorAll('.level-14').forEach(n => n.classList.add('visible'));
+                activeCountry = null;
+            }
+            else if(targetLvl === 50) {
+                if(document.getElementById('drawer-core').classList.contains('open')){
+                    document.getElementById('drawer-core').classList.remove('open');
+                    mapContainer.classList.remove('drawer-open');
+                }
+                // 清除国境线高亮 + 始终重置主题色
+                clearHighlight();
+                rootVars.setProperty('--dynamic-accent', 'var(--color-accent-neon)');
+                setScaleUI(50);
+                if (node) activeNode = node;
+                
+                let cx, cy;
+                if (activeCountry === 'japan' || (node && node.id === 'node-japan')) {
+                    cx = 138; cy = 36; activeCountry = 'japan';
+                } else if (activeCountry === 'china') {
+                    cx = 104; cy = 36;
+                } else if (activeCountry === 'korea') {
+                    cx = 128; cy = 36;
+                } else {
+                    cx = 138; cy = 36;
+                }
+                const [px, py] = window.projection([cx, cy]);
+                flyTo(5, refW/2 - px*5, refH/2 - py*5, 1000);
+                radarData.innerHTML = `SYS: ${(activeCountry||'JAPAN').toUpperCase()} REGION<br>CITIES DETECTED`;
+                document.querySelectorAll('.level-50').forEach(n => n.classList.add('visible'));
+            } 
+            else if (targetLvl === 200 && node) {
+                if(document.getElementById('drawer-core').classList.contains('open')){
+                    document.getElementById('drawer-core').classList.remove('open');
+                    mapContainer.classList.remove('drawer-open');
+                    rootVars.setProperty('--dynamic-accent', 'var(--color-accent-neon)');
+                }
+                setScaleUI(200); activeNode = node;
+                
+                const lng = parseFloat(node.getAttribute('data-lng'));
+                const lat = parseFloat(node.getAttribute('data-lat'));
+                const pref = node.getAttribute('data-pref') || 'tokyo';
+                const color = node.getAttribute('data-color') || '#FF2A2A';
+                rootVars.setProperty('--dynamic-accent', color);
+                
+                // 高亮当前都道府县轮廓（包括东京）
+                highlightPrefecture(pref);
+                
+                // 只显示当前地区的 level-200 节点
+                document.querySelectorAll('.level-200').forEach(n => {
+                    const np = n.getAttribute('data-pref') || 'tokyo';
+                    if (np === pref) n.classList.add('visible');
+                });
+                
+                const [x, y] = window.projection([lng, lat]);
+                flyTo(450, refW/2 - x*450, refH/2 - y*450, 1000);
+                radarData.innerHTML = `TARGET: ${node.querySelector('.node-label').innerText.trim().toUpperCase()}<br>MODE: TRACKING`;
+            }
+            else if (targetLvl === 500 && node) {
+                setScaleUI(500);
+                const color = node.getAttribute('data-color') || '#FF2A2A';
+                rootVars.setProperty('--dynamic-accent', color); 
+                mapContainer.classList.add('drawer-open');
+                
+                const lng = parseFloat(node.getAttribute('data-lng')), lat = parseFloat(node.getAttribute('data-lat'));
+                const wardName = node.querySelector('.node-label').innerText.trim();
+                highlightWard(wardName);
+                
+                const [x, y] = window.projection([lng, lat]);
+                const halfW = refW * 0.25;
+                flyTo(1200, halfW - x*1200, refH/2 - y*1200, 1000); 
+
+                radarData.innerHTML = `MACRO ENGAGED<br>DISTRICT: ${wardName}`;
+                document.getElementById('drawer-core').classList.add('open');
+                document.querySelectorAll('.level-500').forEach(n => n.classList.add('visible'));
+            }
+            else if (targetLvl === 'macro-spot' && node) {
+                const lng = parseFloat(node.getAttribute('data-lng')), lat = parseFloat(node.getAttribute('data-lat'));
+                radarData.innerHTML = `SPOT: ${node.querySelector('.node-label').innerText.trim()}<br>COORD: ${lat}°N, ${lng}°E<br>SAT: ONLINE`;
+                const { w } = getContainerDims();
+                const [x, y] = window.projection([lng, lat]);
+                flyTo(600, w * 0.5 - x*600, refH/2 - y*600, 800);
+                const targetId = node.getAttribute('data-target');
+                if (targetId) {
+                    const targetPhoto = document.getElementById(targetId);
+                    targetPhoto.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    setTimeout(() => {
+                        targetPhoto.classList.add('photo-flash');
+                        setTimeout(() => targetPhoto.classList.remove('photo-flash'), 400);
+                    }, 400);
+                }
+            }
+        }
+
+        function highlightPrefecture(prefName) {
+            highlightLayer.selectAll("*").remove();
+            currentHighlightPath = null;
+            if (!japanPrefs.length) return;
+            const pattern = new RegExp(prefName, 'i');
+            const matched = japanPrefs.filter(f => {
+                const p = f.properties;
+                const searchStr = [p.nam, p.nam_ja, p.name, p.name_ja, p.pref, p.N03_001, p.N03_004]
+                    .filter(Boolean).join('|');
+                return pattern.test(searchStr);
+            });
+            matched.forEach(f => {
+                highlightLayer.append("path").datum(f)
+                    .attr("class", "country-highlight active").attr("d", window.path);
+            });
+            setTimeout(() => {
+                highlightLayer.selectAll(".country-highlight").attr("opacity", 0.7);
+            }, 400);
+        }
+
+        function highlightWard(wardName) {
+            highlightLayer.selectAll("*").remove();
+            currentHighlightPath = null;
+            if (!tokyoWards.length) return;
+            const pattern = new RegExp(wardName, 'i');
+            const matched = tokyoWards.filter(f => {
+                const p = f.properties;
+                const searchStr = [p.nam, p.nam_ja, p.name, p.name_ja, p.ward, p.N03_001, p.N03_004]
+                    .filter(Boolean).join('|');
+                return pattern.test(searchStr);
+            });
+            matched.forEach(f => {
+                highlightLayer.append("path").datum(f)
+                    .attr("class", "country-highlight active").attr("d", window.path);
+            });
+            setTimeout(() => {
+                highlightLayer.selectAll(".country-highlight").attr("opacity", 0.7);
+            }, 400);
+        }
+
+        // --- 可点击的对焦尺 (回退) ---
+        document.querySelectorAll('.focal-item').forEach(item => {
+            item.addEventListener('click', () => {
+                const targetLvl = parseInt(item.getAttribute('data-target'));
+                if (item.classList.contains('unlocked') && targetLvl < activeLevel) {
+                    executeZoomLogic(targetLvl, activeNode);
+                }
+            });
+        });
+
+        // --- 14mm 国家节点 → hover 高亮 + click 跳转 ---
+        document.querySelectorAll('.level-14').forEach(node => {
+            const countryKey = node.id.replace('node-', '');
+            const iso = COUNTRY_CODES[countryKey];
+            
+            // hover: 国境线荧光闪烁
+            node.addEventListener('mouseenter', () => {
+                if (iso) highlightCountry(iso);
+            });
+            node.addEventListener('mouseleave', () => {
+                clearHighlight();
+            });
+            
+            // click: 快门 + 跳到 50mm
+            node.addEventListener('click', function() {
+                this.classList.add('recoil');
+                document.getElementById('shutter-flash').classList.add('flash-active');
+                
+                activeCountry = countryKey;
+                highlightCountry(iso);
+                
+                setTimeout(() => { executeZoomLogic(50, this); }, 80);
+                setTimeout(() => { 
+                    this.classList.remove('recoil'); 
+                    document.getElementById('shutter-flash').classList.remove('flash-active');
+                }, 300);
+            });
+        });
+
+        // --- 50mm/200mm/500mm 节点点击 ---
+        document.querySelectorAll('.level-50, .level-200, .level-500').forEach(node => {
+            node.addEventListener('click', function() {
+                const isMacroSpot = this.classList.contains('level-500');
+                this.classList.add('recoil'); 
+                if(!isMacroSpot) { document.getElementById('shutter-flash').classList.add('flash-active'); }
+                
+                setTimeout(() => {
+                    if(this.classList.contains('level-50')) executeZoomLogic(200, this);
+                    else if(this.classList.contains('level-200')) executeZoomLogic(500, this);
+                    else if(this.classList.contains('level-500')) executeZoomLogic('macro-spot', this);
+                }, 80);
+
+                setTimeout(() => { 
+                    this.classList.remove('recoil'); 
+                    if(!isMacroSpot) document.getElementById('shutter-flash').classList.remove('flash-active'); 
+                }, 300);
+            });
+        });
+
+        document.getElementById('lens-reset').addEventListener('click', () => { executeZoomLogic(14); });
+        document.getElementById('close-trigger').addEventListener('click', () => { 
+            if (activeNode) executeZoomLogic(200, activeNode); 
+            else executeZoomLogic(50);
+        });
+
+        // 监听抽屉状态变化，自动更新节点位置
+        const drawerObserver = new MutationObserver(() => {
+            updateNodesInstant();
+        });
+        drawerObserver.observe(mapContainer, { attributes: true, attributeFilter: ['class'] });
+
+        // 档案室
+        const archiveLayer = document.getElementById('archive-layer'), ghostBg = document.getElementById('archive-bg');
+        document.getElementById('open-archive-btn').addEventListener('click', () => archiveLayer.classList.add('active'));
+        document.getElementById('close-archive-btn').addEventListener('click', () => { archiveLayer.classList.remove('active'); ghostBg.style.opacity = 0; });
+        window.setGhostBg = function(el) { ghostBg.style.backgroundImage = `url('${el.getAttribute('data-img')}')`; };
+    </script>
+</body>
+</html>

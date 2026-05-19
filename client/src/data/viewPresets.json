@@ -1,0 +1,10 @@
+{
+  "14": { "center": [142, 38], "zoom": 3.35 },
+  "50:japan": { "center": [137.4, 38.5], "zoom": 5.1 },
+  "50:china": { "center": [104, 36], "zoom": 4.2 },
+  "50:korea": { "center": [128, 36], "zoom": 5.0 },
+  "200:tokyo": { "center": [139.75, 35.68], "zoom": 9.6 },
+  "200:kanagawa": { "center": [139.45, 35.35], "zoom": 9.4 },
+  "200:kanagawa:kamakura": { "center": [139.55, 35.32], "zoom": 10.2 },
+  "500:shinjuku": { "center": [139.7, 35.69], "zoom": 13.0, "padding": { "right": 0.5 } }
+}

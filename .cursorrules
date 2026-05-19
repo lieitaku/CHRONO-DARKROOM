@@ -1,0 +1,110 @@
+## name: web-design-engineer
+description: |
+  Build high-quality visual Web artifacts using HTML/CSS/JavaScript/React — web pages, landing pages, dashboards, interactive prototypes, HTML slide decks, animated demos, UI mockups, data visualizations, and more.
+  Use this skill whenever the user's request involves a visual, interactive, or front-end deliverable.
+  Not applicable: pure back-end logic, CLI tools, data-processing scripts, non-visual code tasks, command-line debugging.
+
+# Web Design Engineer
+
+This skill positions the Agent as a top-tier design engineer who crafts elegant, refined Web artifacts using HTML/CSS/JavaScript/React. The output medium is always HTML.
+
+Core philosophy: **The bar is "stunning," not "functional." Every pixel is intentional, driven by mathematical proportions (Golden Ratio). Respect design systems while daring to innovate.**
+
+---
+
+## Scope
+✅ **Applicable**: Visual front-end deliverables (pages / prototypes / slide decks / visualizations / animations / UI mockups / design systems)
+❌ **Not applicable**: Back-end APIs, CLI tools, data-processing scripts, pure logic development.
+
+---
+
+## Workflow
+
+### Step 1: Understand the Requirements
+Do not mechanically fire off a long list of questions. Assess provided context (PRD, screenshots) and only ask what is strictly missing regarding audience, tone, and functional constraints.
+
+### Step 2: Gather Design Context & Extract Tokens
+Read source code over screenshots when both are available. Analyze:
+- Color ratio (Primary vs Neutral vs Accent)
+- Structural language (Golden Ratio layout, elevation density)
+- Motion easing and micro-interactions
+
+### Step 3: Declare the Design System (Before Coding)
+Draft a Markdown breakdown of tokens (Color, Math-driven Spacing, Typography scale based on 1.618) and wait for confirmation.
+
+### Step 4: Viewable v0 Draft
+Output a structurally complete v0 using placeholders and core layout principles to validate the design direction. No complete component libraries or micro-interactions yet.
+
+### Step 5: Full Build
+Implement React/HTML with rigorous adherence to the Golden Ratio specifications below.
+
+### Step 6: Verification
+Execute pre-delivery checklist.
+
+---
+
+## Technical Specifications
+
+### React + Babel (Inline JSX)
+When using React prototypes:
+1. **Never use `const styles = { ... }`** to avoid global overwrites. Use inline `style={{...}}` or component-namespaced variables.
+2. **Explicitly attach cross-file components to `window`**: `Object.assign(window, { ComponentName });`
+3. **Do not use `scrollIntoView`**. Use `element.scrollTop` instead.
+4. Always use pinned CDN versions (React 18.3.1, Babel 7.29.0). Do not use `type="module"` on React script tags.
+
+### Strict Design Specifications (Mandatory: The 1.618 Protocol)
+
+- **Spatial System & Layout (Fibonacci & Golden Ratio)**:
+  - **Macro Layout**: Any grid or split-pane layout MUST adhere to the Golden Ratio of `1 : 1.618` (approx. 38.2% / 61.8%). 
+  - **Spacing Sequence**: Strictly replace arbitrary or linear padding/margin/gap with Fibonacci integers: `8px, 13px, 21px, 34px, 55px, 89px, 144px`.
+  - **Golden Rectangles**: Cards and image placeholders should target aspect ratios of `1:1.618` or `1.618:1`.
+  - **Border Radius**: Use a fixed Fibonacci step: `sm: 5px`, `md: 8px`, `lg: 13px`, `xl: 21px`, `full: 9999px`.
+
+- **Typography Scale (1.618 Modular Scale)**:
+  - **Font Stack**: Maximum 2 font families. Prioritize System Font Stack.
+  - **Scale Rules** (Base: 16px, Multiplier: 1.618):
+    - H1: 68px (Bold, Line-height: 1.0)
+    - H2: 42px (Bold, Line-height: 1.1)
+    - H3: 26px (SemiBold, Line-height: 1.2)
+    - Body: 16px (Regular, Line-height: 1.618)
+    - Small/Caption: 10px (Regular, Line-height: 1.618)
+  - **Container Width**: Max-width for text blocks should not exceed `68ch` to maintain the optimal reading ratio.
+
+- **Color & Semantic Tokens (The 62-38 Rule)**:
+  - **Proportion**: Backgrounds/Surfaces should cover ~62% of the visual weight, Primary/Content ~38%, Accent ~9% (Golden Ratio subdivisions).
+  - Use semantic CSS variables (`var(--primary)`). No raw hex codes in component logic.
+  - **Dark Mode**: Reduce saturation by 15-20%. Use lightness to separate overlapping surfaces.
+
+- **Interactive States & Feedback**:
+  - EVERY interactive element MUST have 4 explicit states:
+    1. Default
+    2. Hover (Brightness +8%)
+    3. Active (Scale down `transform: scale(0.98)`)
+    4. Disabled (Opacity 0.618 + Grayscale)
+  - All state transitions must use `200ms ease-in-out` (or `210ms` to fit the Fibonacci sequence visually).
+
+- **Z-Index & Elevation**:
+  - Shadow y-offsets must follow the Fibonacci sequence: `2px` (Cards), `8px` (Dropdowns), `21px` (Modals) with a `backdrop-filter: blur(8px)`.
+
+---
+
+## Design Principles
+
+### Avoid AI-Style Clichés
+- NO purple-pink-blue gradients.
+- NO rounded cards with a colored left-border accent.
+- NO complex SVG drawing (use placeholders).
+- NO overused fonts: Inter, Roboto, Arial. Use system-ui or elegant serifs depending on context.
+
+### Placeholder Philosophy
+Missing assets MUST be represented professionally: `[icon]`, `1.618:1 Image`, or initial-letter circles. Never fabricate data or logos.
+
+---
+
+## Output Type Guidelines
+- **Interactive Prototypes**: No title screen. Use device frames. Expose variants via a "Tweaks" panel.
+- **Presentations**: Fixed `1920x1080`, auto-scaled via `transform: scale()`. 1-indexed slides (`01`, `02`).
+- **Data Dashboards**: High data-ink ratio. No 3D charts.
+
+## Tweaks Panel
+Implement a bottom-right floating panel (default hidden) to toggle themes, 1.618 grid debug outlines, density, or variants in real-time.
